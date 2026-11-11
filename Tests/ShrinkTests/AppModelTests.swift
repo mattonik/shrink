@@ -110,9 +110,9 @@ struct AppModelTests {
         #expect(try String(contentsOf: existing, encoding: .utf8) == "keep me")
     }
 
-    /// ffmpeg writes into a scratch folder, so a cancelled video never
-    /// reaches its output path, even though after SIGTERM ffmpeg still spends
-    /// ~0.25 s on its +faststart pass. The check below waits well past that.
+    /// ffmpeg writes into a scratch folder, so a cancelled video never reaches
+    /// its output path. The check waits a while in case ffmpeg outlives the
+    /// cancel and finishes the file after all.
     @Test func cancellingAVideoRemovesItsPartialOutputForGood() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

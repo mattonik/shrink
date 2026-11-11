@@ -10,11 +10,20 @@ struct ProcessResult: Sendable {
     }
 }
 
-/// `Process` is not Sendable, but `terminate()` is safe from any thread; the
+/// `Process` is not Sendable, but signalling it is safe from any thread; the
 /// box only exists so the cancellation handler can reach it.
 private final class ProcessBox: @unchecked Sendable {
     let process: Process
     init(_ process: Process) { self.process = process }
+}
+
+/// Stops a cancelled tool at once, with SIGKILL rather than `terminate()`.
+/// Whatever it would still write is thrown away, and ffmpeg takes SIGTERM as
+/// "finish up": it goes on encoding every frame it has buffered and writes the
+/// file. On a busy Mac that is over 3 s of full CPU after the user has moved
+/// on, or after Shrink has quit.
+private func stopNow(_ process: Process) {
+    if process.isRunning { kill(process.processIdentifier, SIGKILL) }
 }
 
 /// Runs `executable`, handing each line of stdout to `onLine` as it arrives,
@@ -26,7 +35,7 @@ private final class ProcessBox: @unchecked Sendable {
 /// Swift's small cooperative thread pool, and with a few conversions in flight
 /// the work they wait on can never be scheduled — the run simply hangs.
 ///
-/// Cancelling the calling task terminates the process and throws
+/// Cancelling the calling task kills the process and throws
 /// `CancellationError`. The process is launched from an argument array with no
 /// shell in between, so file names can never be interpreted as commands.
 /// `environment` replaces the inherited one when given.
@@ -64,7 +73,7 @@ func runStreamingLines(
         // A cancel that lands before the process exists finds nothing for the
         // handler below to stop, and the tool would then run to the end with
         // nobody watching. Checking only once it has started closes that gap.
-        if Task.isCancelled { process.terminate() }
+        if Task.isCancelled { stopNow(process) }
 
         // Drain stderr alongside stdout: a tool blocks once a pipe buffer
         // fills, so an unread error log would stall it forever.
@@ -87,7 +96,7 @@ func runStreamingLines(
         try Task.checkCancellation()
         return ProcessResult(status: status, standardError: standardError)
     } onCancel: {
-        if box.process.isRunning { box.process.terminate() }
+        stopNow(box.process)
     }
 }
 

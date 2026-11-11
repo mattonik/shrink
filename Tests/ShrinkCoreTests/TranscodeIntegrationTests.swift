@@ -281,6 +281,34 @@ struct TranscodeIntegrationTests {
         #expect(try await Transcoder(tools: tools).probe(output).hasAudio == false)
     }
 
+    /// ffmpeg takes SIGTERM as "finish up" and goes on encoding the frames it
+    /// has buffered: over 3 s on a busy Mac, which failed CI's check that a
+    /// cancel stops it. A cancelled tool is killed instead. This one ignores
+    /// SIGTERM outright, so only a kill stops it.
+    @Test func cancellingStopsAToolThatCarriesOnAfterSIGTERM() async throws {
+        let duration = "30.\(Int.random(in: 100_000...999_999))"  // unique, to find it with pgrep
+        let task = Task {
+            try await runStreamingLines(
+                executable: URL(filePath: "/bin/sh"), arguments: ["-c", "trap '' TERM; exec /bin/sleep \(duration)"]
+            ) { _ in }
+        }
+        // Cancel only once it is running, so the cancellation handler is what stops it.
+        for _ in 0..<50 where await !isRunning("sleep \(duration)") {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(await isRunning("sleep \(duration)"), "the tool never started")
+        task.cancel()
+
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(await waitUntilNoProcess(matching: "sleep \(duration)"), "it is still running")
+    }
+
+    func isRunning(_ pattern: String) async -> Bool {
+        let result = try? await runStreamingLines(
+            executable: URL(filePath: "/usr/bin/pgrep"), arguments: ["-f", pattern]) { _ in }
+        return result?.status == 0
+    }
+
     /// A cancel that lands before the tool exists used to find nothing to
     /// stop, and the tool then ran to the end with nobody watching.
     @Test func aToolStartedAfterItsTaskWasCancelledIsStoppedAtOnce() async throws {

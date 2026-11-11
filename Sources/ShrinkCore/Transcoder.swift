@@ -195,7 +195,7 @@ public struct Transcoder: Sendable {
     }
 
     /// Streams conversion progress as a 0...1 fraction, then the outcome.
-    /// Cancelling the consuming task terminates ffmpeg. ffmpeg is launched
+    /// Cancelling the consuming task kills ffmpeg. ffmpeg is launched
     /// directly with an argument array and no shell, so filenames cannot be
     /// interpreted as commands.
     ///
