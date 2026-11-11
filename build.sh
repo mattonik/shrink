@@ -1,5 +1,9 @@
 #!/bin/bash
-# Builds Shrink.app and installs it to ~/Applications.
+# Builds Shrink.app and installs it.
+#
+#   ./build.sh            into ~/Applications, for you
+#   ./build.sh --system   into /Applications, for every user of this Mac
+#   ./build.sh <folder>   into <folder>
 #
 # ~/Applications needs no admin rights, and an app compiled locally never gets
 # the com.apple.quarantine flag that makes Gatekeeper block downloaded apps —
@@ -12,8 +16,25 @@ cd "$(dirname "$0")"
 source ./release.conf
 
 APP_NAME="Shrink"
-DEST="${1:-$HOME/Applications}"
+case "${1:-}" in
+  --system) DEST=/Applications ;;
+  -*) echo "Unknown option $1. Use --system, or name a folder to install into." >&2; exit 2 ;;
+  *) DEST="${1:-$HOME/Applications}" ;;
+esac
+DEST="${DEST%/}"
 APP="$DEST/$APP_NAME.app"
+
+# Checked before compiling rather than failing at the end. No sudo: an app
+# installed as root could never replace itself with an update.
+if [ -d "$DEST" ] && [ ! -w "$DEST" ]; then
+  if [ "$DEST" = /Applications ]; then
+    echo "Installing into /Applications needs an administrator account, and this one isn't." >&2
+    echo "Run ./build.sh without --system to install into ~/Applications, which needs none." >&2
+  else
+    echo "Can't install into $DEST: this account can't write to it." >&2
+  fi
+  exit 1
+fi
 
 # Releases are git tags (v1.2.0). CI passes the tag in; a local build reports
 # the latest tag it contains, so it is only offered releases made after it.
@@ -118,5 +139,25 @@ else
   codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
 fi
 
+# With several copies around, Finder, Launchpad and `open -a` pick one, and it
+# can be an old one: an early build dragged to /Applications, say. So when
+# installing for use, list the others. A dist or update scratch folder holds a
+# copy nobody opens, so it skips this.
+case "$DEST" in
+  */Applications)
+    INSTALLED="$(cd "$DEST" && pwd -P)/$APP_NAME.app"
+    OTHERS="$(mdfind "kMDItemFSName == '$APP_NAME.app' || kMDItemCFBundleIdentifier == '$BUNDLE_ID'" 2>/dev/null \
+      | grep -vxF "$INSTALLED" || true)"
+    if [ -n "$OTHERS" ]; then
+      echo "==> Other copies of $APP_NAME are on this Mac, and Finder or Launchpad may open one of them instead:"
+      while IFS= read -r copy; do
+        version="$(plutil -extract CFBundleShortVersionString raw -o - "$copy/Contents/Info.plist" 2>/dev/null || echo "unknown version")"
+        echo "    $copy ($version)"
+      done <<< "$OTHERS"
+      echo "    Move the ones you don't need to the Trash."
+    fi
+    ;;
+esac
+
 echo "==> Done: $APP ($VERSION, build $BUILD_NUMBER)"
-echo "    Launch it with: open -a $APP_NAME"
+echo "    Launch it with: open \"$APP\""

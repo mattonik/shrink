@@ -29,12 +29,18 @@ with a Developer ID and notarised by Apple, so Gatekeeper opens them normally.
 ./build.sh
 ```
 
-This builds, signs ad-hoc, and installs to `~/Applications`; pass a folder to
-install somewhere else. An app compiled on your own Mac never gets the
-quarantine flag that Gatekeeper checks, and `~/Applications` is your own folder,
-so no admin password is involved at any point. Use this if your Mac's
-management blocks downloaded apps. A copy built this way updates itself by
-building each new release from source.
+This builds, signs ad-hoc, and installs to `~/Applications`. An app compiled
+on your own Mac never gets the quarantine flag that Gatekeeper checks, and
+`~/Applications` is your own folder, so no admin password is involved at any
+point. Use this if your Mac's management blocks downloaded apps. A copy built
+this way updates itself by building each new release from source.
+
+To install for every user of the Mac instead, use `./build.sh --system`. It
+installs to `/Applications`, which needs an administrator account. Any other
+folder works too: `./build.sh <folder>`.
+
+Afterwards it lists any other copies of Shrink it finds, because Finder or
+Launchpad may open an older one instead of the one just built.
 
 ## Using it
 
@@ -224,6 +230,7 @@ swift build          # debug build
 swift test           # unit and integration tests (real ffmpeg and Ghostscript)
 swift run Shrink     # run without installing
 ./build.sh           # release build, bundle, install to ~/Applications
+./build.sh --system  # the same, into /Applications (administrators only)
 ./build.sh dist      # the same, into ./dist, as CI does
 ./make-icon.swift    # regenerate Resources/AppIcon.icns
 ```
