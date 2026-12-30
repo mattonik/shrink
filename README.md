@@ -5,6 +5,13 @@
 A small macOS app that turns big videos into small MP4s and big PDFs into small
 PDFs. Drop files in, pick a size, click Shrink.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/shrink-dark.png">
+  <img src="docs/shrink-light.png" width="690" alt="The Shrink window after converting two videos and a PDF: each row shows the new size and how much smaller it is, 73% in total">
+</picture>
+
+More at [icebear.digital/shrink](https://icebear.digital/shrink).
+
 It is a thin native front end over `ffmpeg` and Ghostscript. The point is to do
 HandBrake's everyday job, and Preview's "Reduce File Size" job properly, on a
 machine where you cannot install HandBrake.
