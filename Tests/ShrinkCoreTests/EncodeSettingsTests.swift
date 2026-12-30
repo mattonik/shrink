@@ -188,6 +188,7 @@ private func info(
     #expect(parsed.hasAudio)
     // A Blu-ray's picture subtitles can't become MP4 text; only the SRT track can.
     #expect(parsed.subtitleStreams == [3])
+    #expect(parsed.losesSubtitles)
 }
 
 @Test func rejectsFileWithNoVideoTrack() {

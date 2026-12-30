@@ -47,7 +47,8 @@ Launchpad may open an older one instead of the one just built.
 Drop files onto the window, onto Shrink's Dock icon, or use **Open With →
 Shrink** in the Finder, or press ⌘O. Each file shows its size before you start.
 Pick your settings and click **Shrink**. Converted files land **next to the
-originals** with the settings in the name, and originals are never touched.
+originals**, or in a folder you choose, with the settings in the name, and
+originals are never touched.
 
 ### Videos
 
@@ -95,6 +96,15 @@ well, so a queue finishes sooner than running them all at once. **Cancel** stops
 the current file and leaves nothing half-written behind. A file that already has
 the output's name is only ever replaced by a finished result, so a cancelled or
 failed run leaves it alone.
+
+Drop a folder to add every video and PDF inside it. Results go next to their
+originals unless you choose a folder under **Save to**. If a name is already
+taken there, or by another file in the list, the result is numbered, like
+`demo-720p 2.mp4`. A notification says when a run finishes in the background.
+
+The arrow on a finished row makes it ready to convert again, for example at a
+smaller size. If a file fails, **Details…** shows everything the tool reported.
+Shrink remembers your settings for next time.
 
 Closing the window mid-run keeps Shrink converting, and the Dock icon brings the
 window back. Quitting mid-run asks first, then stops the current file properly.
@@ -206,7 +216,7 @@ long stretches barely change. The app also:
   downloaded
 - keeps text subtitle tracks the source carried, such as SRT or WebVTT. The
   picture subtitles on DVDs and Blu-rays can't become MP4 text, so those are
-  left out rather than failing the whole file.
+  left out rather than failing the whole file, and the row says so.
 
 **PDF:** Ghostscript's `pdfwrite` with `-dPDFSETTINGS` presets, plus:
 

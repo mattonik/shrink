@@ -26,6 +26,10 @@ struct ContentView: View {
         }
     }
 
+    private var emptyFolderAlert: Binding<Bool> {
+        Binding(get: { model.emptyFolderNotice != nil }, set: { if !$0 { model.emptyFolderNotice = nil } })
+    }
+
     private var mainLayout: some View {
         VStack(spacing: 0) {
             UpdateBanner(updates: updates, isConverting: model.isConverting)
@@ -41,6 +45,11 @@ struct ContentView: View {
             return true
         } isTargeted: { targeted in
             isDropTargeted = targeted
+        }
+        .alert("Nothing to convert", isPresented: emptyFolderAlert) {
+            Button("OK") {}
+        } message: {
+            Text(model.emptyFolderNotice ?? "")
         }
     }
 
@@ -157,7 +166,9 @@ private struct UpdateBanner: View {
                 dismissButton
             }
             .sheet(isPresented: $showsDetails) {
-                UpdateFailureDetails(release: release, failure: failure)
+                FailureDetails(
+                    title: "Shrink \(release.version.description) wasn't installed",
+                    message: failure.message, log: failure.log, logURL: failure.logURL)
             }
         case .idle, .checking:
             EmptyView()
@@ -185,43 +196,47 @@ private struct UpdateBanner: View {
     }
 }
 
-/// The whole story of a failed update: the full message, and for a copy
-/// built from source, everything the build printed.
-private struct UpdateFailureDetails: View {
-    let release: Release
-    let failure: UpdateController.Failure
+/// The whole story of a failure that a row or the banner cuts short: the
+/// full message, and everything the tool behind it printed.
+private struct FailureDetails: View {
+    let title: String
+    var message: String?
+    var log: String?
+    var logURL: URL?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Shrink \(release.version.description) wasn't installed")
+            Text(title)
                 .font(.headline)
-            Text(failure.message)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-            if let log = failure.log {
+            if let message {
+                Text(message)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let log {
                 GeometryReader { box in
                     ScrollView {
-                        Text(log.isEmpty ? "The build printed nothing." : log)
+                        Text(log.isEmpty ? "Nothing was printed." : log)
                             .font(.system(.caption, design: .monospaced))
                             .textSelection(.enabled)
                             .padding(8)
                             // A short log starts at the top rather than hanging at the bottom.
                             .frame(maxWidth: .infinity, minHeight: box.size.height, alignment: .topLeading)
                     }
-                    .defaultScrollAnchor(.bottom)  // the error that stopped the build is at the end
+                    .defaultScrollAnchor(.bottom)  // the error that stopped it is at the end
                 }
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
             }
             HStack {
-                if let log = failure.log {
+                if let log {
                     Button("Copy Log") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(log, forType: .string)
                     }
                 }
-                if let url = failure.logURL, FileManager.default.fileExists(atPath: url.path) {
+                if let url = logURL, FileManager.default.fileExists(atPath: url.path) {
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                 }
                 Spacer()
@@ -232,7 +247,7 @@ private struct UpdateFailureDetails: View {
         .padding(20)
         .frame(
             minWidth: 560, idealWidth: 680, maxWidth: .infinity,
-            minHeight: failure.log == nil ? nil : 380, idealHeight: failure.log == nil ? nil : 480,
+            minHeight: log == nil ? nil : 380, idealHeight: log == nil ? nil : 480,
             maxHeight: .infinity)
     }
 }
@@ -243,7 +258,7 @@ private struct EmptyStateView: View {
             Image(systemName: "arrow.down.circle.dotted")
                 .font(.system(size: 38, weight: .light))
                 .foregroundStyle(.tertiary)
-            Text("Drop videos or PDFs here")
+            Text("Drop videos, PDFs or folders here")
                 .font(.title3)
             Text("MP4, MOV, WebM, MKV and PDF")
                 .font(.callout)
@@ -255,6 +270,7 @@ private struct EmptyStateView: View {
 private struct ItemRow: View {
     let item: AppModel.Item
     let model: AppModel
+    @State private var showsDetails = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -272,6 +288,17 @@ private struct ItemRow: View {
 
             Spacer(minLength: 8)
             trailing
+            if item.canConvertAgain {
+                Button {
+                    model.convertAgain(item)
+                } label: {
+                    Image(systemName: "arrow.clockwise.circle.fill")
+                }
+                .buttonStyle(.plain)
+                .help("Convert again, with the settings below")
+                .accessibilityLabel("Convert Again")
+                .disabled(model.isConverting)
+            }
         }
         .padding(.vertical, 4)
     }
@@ -371,9 +398,16 @@ private struct ItemRow: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
 
-        case .failed:
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+        case .failed(let message):
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Button("Details…") { showsDetails = true }
+                    .controlSize(.small)
+            }
+            .sheet(isPresented: $showsDetails) {
+                FailureDetails(title: "\(item.url.lastPathComponent) wasn't converted", log: message)
+            }
 
         case .cancelled:
             Text("Cancelled")
@@ -437,6 +471,19 @@ private struct SettingsPanel: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.leading, 12)
                 }
+            }
+            if showsLabels {
+                Divider().gridCellColumns(4).padding(.vertical, 2)
+            }
+            GridRow {
+                if showsLabels { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
+                Text("Save to").gridColumnAlignment(.trailing)
+                Menu(model.outputFolder?.lastPathComponent ?? "Next to the original") {
+                    Button("Next to the original") { model.outputFolder = nil }
+                    Button("Choose Folder…") { model.chooseOutputFolder() }
+                }
+                .frame(width: 170, alignment: .leading)
+                .help(model.outputFolder?.path ?? "Each result goes in the same folder as its original")
             }
         }
         .toggleStyle(.checkbox)

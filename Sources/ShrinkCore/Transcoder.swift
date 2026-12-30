@@ -11,6 +11,8 @@ public struct VideoInfo: Equatable, Sendable {
     /// MP4's mov_text: picture subtitles from DVDs and Blu-rays make ffmpeg
     /// refuse the whole conversion, so they are left out.
     public var subtitleStreams: [Int]
+    /// True when the source has other subtitles, which the MP4 will lack.
+    public var losesSubtitles: Bool
     /// Display-matrix rotation in degrees; iPhone portrait clips carry -90.
     public var rotationDegrees: Int
 
@@ -21,6 +23,7 @@ public struct VideoInfo: Equatable, Sendable {
         videoCodec: String,
         hasAudio: Bool,
         subtitleStreams: [Int] = [],
+        losesSubtitles: Bool = false,
         rotationDegrees: Int = 0
     ) {
         self.size = size
@@ -29,6 +32,7 @@ public struct VideoInfo: Equatable, Sendable {
         self.videoCodec = videoCodec
         self.hasAudio = hasAudio
         self.subtitleStreams = subtitleStreams
+        self.losesSubtitles = losesSubtitles
         self.rotationDegrees = rotationDegrees
     }
 
@@ -190,6 +194,9 @@ public struct Transcoder: Sendable {
                 stream.codec_type == "subtitle" && textSubtitleCodecs.contains(stream.codec_name ?? "")
                     ? stream.index : nil
             },
+            losesSubtitles: streams.contains {
+                $0.codec_type == "subtitle" && !textSubtitleCodecs.contains($0.codec_name ?? "")
+            },
             rotationDegrees: Int(rotation.rounded())
         )
     }
@@ -248,7 +255,8 @@ public struct Transcoder: Sendable {
                     }
                     try ScratchFolder.commit(temporary, to: output)
                     continuation.yield(.progress(1))
-                    continuation.yield(.finished(.compressed(output: output, byteCount: outputBytes, warning: nil)))
+                    let warning = info.losesSubtitles ? "Some subtitles can't be stored in an MP4 and were left out" : nil
+                    continuation.yield(.finished(.compressed(output: output, byteCount: outputBytes, warning: warning)))
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)

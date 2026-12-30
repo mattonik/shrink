@@ -227,7 +227,15 @@ struct TranscodeIntegrationTests {
 
         let info = try await transcoder.probe(movie)
         #expect(info.subtitleStreams == [2], "the PGS track at 1 is a picture, the SRT at 2 is text")
-        for try await _ in transcoder.transcode(input: movie, output: output, settings: settings, info: info) {}
+        var last: ConversionEvent?
+        for try await event in transcoder.transcode(input: movie, output: output, settings: settings, info: info) {
+            last = event
+        }
+        guard case .finished(.compressed(_, _, let warning)) = last else {
+            Issue.record("expected a result, got \(String(describing: last))")
+            return
+        }
+        #expect(warning?.contains("subtitles") == true, "the picture track was dropped without a word")
 
         let streams = try await runCollectingOutput(
             executable: tools.ffprobe,

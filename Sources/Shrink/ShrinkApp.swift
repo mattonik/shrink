@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UserNotifications
 
 @main
 struct ShrinkApp: App {
@@ -35,10 +36,29 @@ struct ShrinkApp: App {
 /// nobody watching and the rest of the queue is lost.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let model = AppModel()
+    let model = AppModel(defaults: .standard)
     /// Asks whether to stop a conversion in order to quit. Tests answer for the user.
     var confirmQuit: @MainActor () -> Bool = AppDelegate.askToStopConverting
     var replyToTerminate: @MainActor (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        UNUserNotificationCenter.current().delegate = self
+        model.onRunFinished = { summary in
+            // With Shrink in front, the rows already say it.
+            if !NSApp.isActive { Task { await Self.notify(summary) } }
+        }
+    }
+
+    /// Asks for permission the first time there is something to say.
+    private static func notify(_ summary: String) async {
+        let center = UNUserNotificationCenter.current()
+        guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Shrink has finished"
+        content.body = summary
+        content.sound = .default
+        try? await center.add(UNNotificationRequest(identifier: "run-finished", content: content, trigger: nil))
+    }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         model.add(urls: urls)
@@ -69,5 +89,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Keep Converting")
         alert.addButton(withTitle: "Quit")
         return alert.runModal() == .alertSecondButtonReturn
+    }
+}
+
+extension AppDelegate: UNUserNotificationCenterDelegate {
+    /// Opening the app again, as the Dock icon does, also brings back a window
+    /// that was closed during the run.
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
+    ) async {
+        _ = try? await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: .init())
     }
 }
