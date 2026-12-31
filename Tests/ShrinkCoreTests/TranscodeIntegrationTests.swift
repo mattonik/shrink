@@ -254,6 +254,53 @@ struct TranscodeIntegrationTests {
         return (last, output)
     }
 
+    /// HDR used to go into an 8-bit file still labelled HDR, which many players
+    /// show washed out. At its own size too, where nothing else needs a filter.
+    @Test(arguments: [ResolutionPreset.original, .p480], [false, true])
+    func convertsHDRToOrdinaryColourKeepingTheHighlights(resolution: ResolutionPreset, hevc: Bool) async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let input = try VideoFixtures.makeHDR(ffmpeg: tools.ffmpeg, in: directory)
+        #expect(try await Transcoder(tools: tools).probe(input).isHDR)
+
+        let (last, output) = try await finalEvent(input, EncodeSettings(resolution: resolution, useHEVC: hevc))
+        guard case .finished(.compressed) = last else {
+            Issue.record("expected a result, got \(String(describing: last))")
+            return
+        }
+        let colour = try await runCollectingOutput(
+            executable: tools.ffprobe,
+            arguments: [
+                "-v", "error", "-show_entries", "stream=color_space,color_transfer,color_primaries",
+                "-of", "csv=p=0", output.path,
+            ])
+        #expect(String(decoding: colour, as: UTF8.self).split(separator: "\n") == ["bt709,bt709,bt709"])
+
+        // One averaged pixel per half: clipped highlights would both be white.
+        let pixels = directory.appending(path: "halves.gray")
+        _ = try await runCollectingOutput(
+            executable: tools.ffmpeg,
+            arguments: [
+                "-v", "error", "-i", output.path, "-frames:v", "1",
+                "-vf", "scale=2:1:flags=area,format=gray", "-f", "rawvideo", pixels.path,
+            ])
+        let halves = try Data(contentsOf: pixels)
+        try #require(halves.count == 2)
+        #expect(Int(halves[1]) - Int(halves[0]) > 20, "highlights merged: \(Array(halves))")
+    }
+
+    @Test func keepsEverySoundTrack() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let input = try VideoFixtures.makeWithTwoSoundTracks(ffmpeg: tools.ffmpeg, in: directory)
+        let (last, output) = try await finalEvent(input, EncodeSettings())
+        guard case .finished(.compressed) = last else {
+            Issue.record("expected a result, got \(String(describing: last))")
+            return
+        }
+        #expect(try await Transcoder(tools: tools).probe(output).audioStreams == [1, 2])
+    }
+
     /// Re-encoding an already compact video costs quality and here even makes
     /// it bigger, so, as with PDFs, the original is the answer.
     @Test func keepsTheOriginalWhenReencodingDoesNotShrinkIt() async throws {

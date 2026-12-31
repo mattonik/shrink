@@ -148,6 +148,12 @@ public struct EncodeSettings: Equatable, Sendable {
         return "\(base)-\(parts.isEmpty ? "compressed" : parts.joined(separator: "-")).mp4"
     }
 
+    /// Turns HDR colour into the ordinary kind. The output is 8-bit, which is
+    /// too coarse for HDR, and many players show HDR washed out. The perceptual
+    /// intent fits the highlights in; ffmpeg's default clips them to white.
+    static let convertToSDR =
+        "out_primaries=bt709:out_transfer=bt709:out_color_matrix=bt709:out_range=tv:intent=perceptual"
+
     public func arguments(input: URL, output: URL, info: VideoInfo) -> [String] {
         let target = targetSize(for: info.displaySize)
         let withAudio = keepAudio && info.hasAudio
@@ -156,11 +162,12 @@ public struct EncodeSettings: Equatable, Sendable {
         let withSubtitles = !info.subtitleStreams.isEmpty
 
         var args = ["-hide_banner", "-loglevel", "error", "-y", "-i", input.path]
-        if let target {
-            args += ["-vf", "scale=\(target.width):\(target.height):flags=lanczos"]
-        }
+        var scale: [String] = []
+        if let target { scale += ["\(target.width):\(target.height)", "flags=lanczos"] }
+        if info.isHDR { scale.append(Self.convertToSDR) }
+        if !scale.isEmpty { args += ["-vf", "scale=" + scale.joined(separator: ":")] }
         args += ["-map", "0:v:0"]
-        if withAudio { args += ["-map", "0:a:0?"] }
+        if withAudio { for index in info.audioStreams { args += ["-map", "0:\(index)"] } }
         for index in info.subtitleStreams { args += ["-map", "0:\(index)"] }
         args += [
             "-c:v", codec == .h265 ? "libx265" : "libx264",

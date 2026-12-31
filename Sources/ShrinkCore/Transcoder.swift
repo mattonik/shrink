@@ -6,7 +6,9 @@ public struct VideoInfo: Equatable, Sendable {
     public var durationSeconds: Double
     public var byteCount: Int64
     public var videoCodec: String
-    public var hasAudio: Bool
+    /// Indexes of the sound tracks to keep. A screen recorder can put the
+    /// microphone and the computer's sound on a track each.
+    public var audioStreams: [Int]
     /// Indexes of the subtitle streams MP4 can carry. Only text converts to
     /// MP4's mov_text: picture subtitles from DVDs and Blu-rays make ffmpeg
     /// refuse the whole conversion, so they are left out.
@@ -15,26 +17,32 @@ public struct VideoInfo: Equatable, Sendable {
     public var losesSubtitles: Bool
     /// Display-matrix rotation in degrees; iPhone portrait clips carry -90.
     public var rotationDegrees: Int
+    /// True for HDR footage (HLG, as iPhones record, or PQ).
+    public var isHDR: Bool
 
     public init(
         size: PixelSize,
         durationSeconds: Double,
         byteCount: Int64,
         videoCodec: String,
-        hasAudio: Bool,
+        audioStreams: [Int],
         subtitleStreams: [Int] = [],
         losesSubtitles: Bool = false,
-        rotationDegrees: Int = 0
+        rotationDegrees: Int = 0,
+        isHDR: Bool = false
     ) {
         self.size = size
         self.durationSeconds = durationSeconds
         self.byteCount = byteCount
         self.videoCodec = videoCodec
-        self.hasAudio = hasAudio
+        self.audioStreams = audioStreams
         self.subtitleStreams = subtitleStreams
         self.losesSubtitles = losesSubtitles
         self.rotationDegrees = rotationDegrees
+        self.isHDR = isHDR
     }
+
+    public var hasAudio: Bool { !audioStreams.isEmpty }
 
     /// The size the viewer actually sees. A phone records portrait footage as
     /// landscape frames plus a 90-degree display matrix, and ffmpeg applies
@@ -162,6 +170,7 @@ public struct Transcoder: Sendable {
                 let codec_name: String?
                 let width: Int?
                 let height: Int?
+                let color_transfer: String?
                 let side_data_list: [SideData]?
                 let tags: [String: String]?
             }
@@ -184,12 +193,18 @@ public struct Transcoder: Sendable {
         let tagRotation: Double? = video.tags?["rotate"].flatMap { Double($0) }
         let rotation: Double = matrixRotation ?? tagRotation ?? 0
 
+        // An iPhone's spatial sound track is one ffmpeg can't read, and mapping
+        // it fails the whole conversion. The ordinary track beside it is
+        // enough. With nothing else to keep, failing beats losing the sound.
+        let audio = streams.filter { $0.codec_type == "audio" }
+        let readableAudio = audio.filter { !["unknown", "none"].contains($0.codec_name ?? "unknown") }
+
         return VideoInfo(
             size: PixelSize(width: video.width ?? 0, height: video.height ?? 0),
             durationSeconds: Double(payload.format?.duration ?? "0") ?? 0,
             byteCount: byteCount,
             videoCodec: video.codec_name ?? "unknown",
-            hasAudio: streams.contains { $0.codec_type == "audio" },
+            audioStreams: (readableAudio.isEmpty ? audio : readableAudio).compactMap(\.index),
             subtitleStreams: streams.compactMap { stream in
                 stream.codec_type == "subtitle" && textSubtitleCodecs.contains(stream.codec_name ?? "")
                     ? stream.index : nil
@@ -197,7 +212,8 @@ public struct Transcoder: Sendable {
             losesSubtitles: streams.contains {
                 $0.codec_type == "subtitle" && !textSubtitleCodecs.contains($0.codec_name ?? "")
             },
-            rotationDegrees: Int(rotation.rounded())
+            rotationDegrees: Int(rotation.rounded()),
+            isHDR: ["arib-std-b67", "smpte2084"].contains(video.color_transfer ?? "")
         )
     }
 

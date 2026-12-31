@@ -42,6 +42,16 @@ public func formatDuration(_ seconds: Double) -> String {
         : String(format: "%d:%02d", minutes, secs)
 }
 
+/// "About 3 min left", or nil while it is too early to tell. A guess from the
+/// first moments jumps around, so it waits for a few seconds' worth.
+public func formatTimeLeft(fraction: Double, elapsedSeconds: Double) -> String? {
+    guard elapsedSeconds >= 3, fraction >= 0.01, fraction < 1 else { return nil }
+    let left = elapsedSeconds * (1 - fraction) / fraction
+    if left < 60 { return "Less than a minute left" }
+    let minutes = Int((left / 60).rounded())
+    return minutes < 60 ? "About \(minutes) min left" : "About \(minutes / 60) h \(minutes % 60) min left"
+}
+
 public func formatBytes(_ bytes: Int64) -> String {
     bytes.formatted(.byteCount(style: .file))
 }

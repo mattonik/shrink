@@ -49,6 +49,45 @@ public enum VideoFixtures {
         return output
     }
 
+    /// A 10-bit HLG clip, the HDR iPhones record: the left half at 80% of the
+    /// signal and the right at 100%, both brighter than ordinary white.
+    public static func makeHDR(ffmpeg: URL, in directory: URL, name: String = "hdr.mov") throws -> URL {
+        let output = directory.appending(path: name)
+        let process = Process()
+        process.executableURL = ffmpeg
+        process.arguments = [
+            "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "color=black:size=640x360:rate=25:duration=2",
+            "-vf", "format=yuv420p10le,geq=lum='if(lt(X,W/2),765,940)':cb=512:cr=512,noise=alls=6:allf=t,"
+                + "setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv",
+            "-c:v", "libx264", "-crf", "4", "-preset", "ultrafast", output.path,
+        ]
+        try process.run()
+        process.waitUntilExit()
+        return output
+    }
+
+    /// A screen recording with two sound tracks, as OBS makes them.
+    public static func makeWithTwoSoundTracks(
+        ffmpeg: URL, in directory: URL, name: String = "recording.mkv"
+    ) throws -> URL {
+        let output = directory.appending(path: name)
+        let process = Process()
+        process.executableURL = ffmpeg
+        process.arguments = [
+            "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=25:duration=2",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+            "-f", "lavfi", "-i", "sine=frequency=880:duration=2",
+            "-map", "0", "-map", "1", "-map", "2",
+            "-c:v", "libx264", "-crf", "10", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac",
+            output.path,
+        ]
+        try process.run()
+        process.waitUntilExit()
+        return output
+    }
+
     /// A clip encoded harder than Shrink ever would (CRF 40, 16 kbps sound),
     /// so re-encoding it at Balanced makes it bigger.
     public static func makeCompact(ffmpeg: URL, in directory: URL, name: String = "compact.mp4") throws -> URL {

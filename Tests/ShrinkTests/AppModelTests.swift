@@ -463,6 +463,38 @@ struct AppModelTests {
         #expect(model.emptyFolderNotice == nil)
     }
 
+    @Test func showsTheTimeLeftWhileConverting() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let input = try VideoFixtures.makeLong(ffmpeg: ffmpeg, in: directory)
+        let model = AppModel()
+        model.settings = EncodeSettings(resolution: .original, quality: .high)
+        model.add(urls: [input])
+        try await waitUntil("the video to be read") { model.items.first?.source != nil }
+        model.convert()
+        try await waitUntil("an estimate") { model.items.first?.timeLeft != nil || !model.isConverting }
+        #expect(model.items.first?.timeLeft?.hasSuffix("left") == true)
+        await model.cancelAndWait()
+    }
+
+    /// Rows can be dragged out, so one can also land back on the window.
+    @Test func aResultDroppedBackOnTheWindowIsNotAdded() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let video = try VideoFixtures.make(ffmpeg: ffmpeg, in: directory, name: "demo.mp4", size: "1280x720")
+        let model = AppModel()
+        _ = try await convertAll([video], with: model)
+        guard case .done(let output, _) = model.items.first?.state else {
+            Issue.record("expected a result")
+            return
+        }
+        model.drop(urls: [output])
+        #expect(model.items.count == 1)
+        let other = try VideoFixtures.make(ffmpeg: ffmpeg, in: directory, name: "other.mp4")
+        model.drop(urls: [output, other])
+        #expect(model.items.map(\.url.lastPathComponent) == ["demo.mp4", "other.mp4"])
+    }
+
     @Test func anEmptyFolderSaysSo() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

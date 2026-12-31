@@ -78,6 +78,11 @@ and the re-encode still costs quality. So, as with PDFs, **a result that saves
 less than 10% is thrown away** and the row says "Kept original". A copy with the
 sound turned off is always kept, because the original still has its sound.
 
+HDR videos, which many iPhones record by default, are converted to ordinary
+colour, so they look right on any screen. That makes them take about twice as
+long. Every sound track is kept, so a recording with the microphone on a track of
+its own does not lose it.
+
 ### PDFs
 
 `report.pdf` becomes `report-ebook.pdf`. The **Images** preset sets the
@@ -109,6 +114,7 @@ originals unless you choose a folder under **Save to**. If a name is already
 taken there, or by another file in the list, the result is numbered, like
 `demo-720p 2.mp4`. A notification says when a run finishes in the background.
 
+To send a result on, drag its row straight into an email, a chat or a folder.
 The arrow on a finished row makes it ready to convert again, for example at a
 smaller size. If a file fails, **Details…** shows everything the tool reported.
 Shrink remembers your settings for next time.

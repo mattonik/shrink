@@ -34,6 +34,8 @@ final class AppModel {
         var state: State = .ready
         /// Set when a conversion succeeded but needs a second look.
         var warning: String?
+        /// How long the conversion has to go, once there is enough to judge by.
+        var timeLeft: String?
 
         var sourceByteCount: Int64? {
             switch source {
@@ -120,6 +122,15 @@ final class AppModel {
     func recheckTools() {
         tools = ToolPaths.locate()
         ghostscript = ToolPaths.locateGhostscript()
+    }
+
+    /// Takes files dropped on the window. A result can be dragged out of the
+    /// list, and one let go too early must not come back as a new file.
+    func drop(urls: [URL]) {
+        let results = items.compactMap { item in
+            if case .done(let output, _) = item.state { output.standardizedFileURL } else { nil }
+        }
+        add(urls: urls.filter { !results.contains($0.standardizedFileURL) })
     }
 
     /// Adds dropped or chosen files, and everything convertible inside
@@ -358,12 +369,22 @@ final class AppModel {
     /// output path, so whatever is at that path then was there before and
     /// belongs to the user.
     private func run(_ id: UUID, _ events: AsyncThrowingStream<ConversionEvent, Error>) async {
-        update(id) { $0.state = .converting(0) }
+        update(id) {
+            $0.state = .converting(0)
+            $0.timeLeft = nil
+        }
+        let clock = SuspendingClock()  // stands still while the Mac sleeps, as ffmpeg does
+        let start = clock.now
         do {
             var outcome: ConversionOutcome?
             for try await event in events {
                 switch event {
-                case .progress(let fraction): update(id) { $0.state = .converting(fraction) }
+                case .progress(let fraction):
+                    let elapsed = (clock.now - start) / .seconds(1)
+                    update(id) {
+                        $0.state = .converting(fraction)
+                        $0.timeLeft = formatTimeLeft(fraction: fraction, elapsedSeconds: elapsed)
+                    }
                 case .finished(let result): outcome = result
                 }
             }

@@ -17,7 +17,7 @@ private func info(
         durationSeconds: duration,
         byteCount: bytes,
         videoCodec: "h264",
-        hasAudio: audio,
+        audioStreams: audio ? [1] : [],
         subtitleStreams: subtitles
     )
 }
@@ -69,7 +69,7 @@ private func info(
     #expect(args.contains("libx264"))
     #expect(args.contains("scale=1280:720:flags=lanczos"))
     #expect(consecutive(args, "-crf") == "26")
-    #expect(args.contains("0:a:0?"))
+    #expect(args.contains("0:1"))
     #expect(consecutive(args, "-c:a") == "aac")
     #expect(consecutive(args, "-b:a") == "96k")
     #expect(!args.contains("-an"))
@@ -88,7 +88,7 @@ private func info(
     )
 
     #expect(args.contains("-an"))
-    #expect(!args.contains("0:a:0?"))
+    #expect(!args.contains("0:1"))
     #expect(!args.contains("aac"))
 }
 
@@ -100,7 +100,7 @@ private func info(
     )
 
     #expect(args.contains("-an"))
-    #expect(!args.contains("0:a:0?"))
+    #expect(!args.contains("0:1"))
 }
 
 @Test func omitsScaleFilterWhenKeepingResolution() {
@@ -189,6 +189,28 @@ private func info(
     // A Blu-ray's picture subtitles can't become MP4 text; only the SRT track can.
     #expect(parsed.subtitleStreams == [3])
     #expect(parsed.losesSubtitles)
+}
+
+/// iPhone spatial sound shows up as a track ffmpeg has no decoder for.
+@Test func leavesOutASoundTrackFFmpegCannotRead() throws {
+    func audioStreams(_ audio: String) throws -> [Int] {
+        let json = #"{"streams":[{"index":0,"codec_type":"video"},\#(audio)],"format":{"duration":"3"}}"#
+        return try Transcoder.parseProbe(Data(json.utf8), byteCount: 1, name: "a.mov").audioStreams
+    }
+    let stereo = #"{"index":1,"codec_type":"audio","codec_name":"aac"}"#
+    let spatial = #"{"index":2,"codec_type":"audio"}"#
+    #expect(try audioStreams("\(stereo),\(spatial)") == [1])
+    // On its own it stays, so the conversion fails instead of losing the sound.
+    #expect(try audioStreams(spatial) == [2])
+}
+
+@Test func estimatesTheTimeLeftOnceThereIsEnoughToGoBy() {
+    #expect(formatTimeLeft(fraction: 0.5, elapsedSeconds: 1) == nil)
+    #expect(formatTimeLeft(fraction: 0, elapsedSeconds: 30) == nil)
+    #expect(formatTimeLeft(fraction: 1, elapsedSeconds: 30) == nil)
+    #expect(formatTimeLeft(fraction: 0.5, elapsedSeconds: 20) == "Less than a minute left")
+    #expect(formatTimeLeft(fraction: 0.25, elapsedSeconds: 60) == "About 3 min left")
+    #expect(formatTimeLeft(fraction: 0.1, elapsedSeconds: 500) == "About 1 h 15 min left")
 }
 
 @Test func rejectsFileWithNoVideoTrack() {

@@ -41,7 +41,7 @@ struct ContentView: View {
             bottomBar
         }
         .dropDestination(for: URL.self) { urls, _ in
-            model.add(urls: urls)
+            model.drop(urls: urls)
             return true
         } isTargeted: { targeted in
             isDropTargeted = targeted
@@ -273,6 +273,17 @@ private struct ItemRow: View {
     @State private var showsDetails = false
 
     var body: some View {
+        if case .done(let output, _) = item.state {
+            // Straight into an email or a chat, without a trip through Finder.
+            row
+                .contentShape(Rectangle())
+                .onDrag { NSItemProvider(contentsOf: output) ?? NSItemProvider() }
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 12) {
             Image(systemName: item.kind == .pdf ? "doc.richtext" : "film")
                 .foregroundStyle(.secondary)
@@ -316,9 +327,18 @@ private struct ItemRow: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
         case .converting(let fraction):
-            ProgressView(value: fraction)
-                .progressViewStyle(.linear)
-                .frame(maxWidth: 240)
+            HStack(spacing: 10) {
+                ProgressView(value: fraction)
+                    .progressViewStyle(.linear)
+                    .frame(maxWidth: 240)
+                if let timeLeft = item.timeLeft {
+                    Text(timeLeft)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .fixedSize()
+                }
+            }
         case .done where item.warning != nil:
             Label(item.warning ?? "", systemImage: "exclamationmark.triangle.fill")
                 .font(.caption)
@@ -343,6 +363,7 @@ private struct ItemRow: View {
                 formatBytes(info.byteCount),
             ]
             if !info.hasAudio { parts.append("no sound") }
+            if info.isHDR { parts.append("HDR") }
             return parts.joined(separator: " · ")
         case .pdf(let info):
             let pages = "\(info.pageCount) page\(info.pageCount == 1 ? "" : "s")"
