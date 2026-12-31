@@ -1,0 +1,66 @@
+name: Screenshots
+on:
+  push:
+    branches: [claude/project-thread-nqt5yf]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools
+        env: {HOMEBREW_NO_AUTO_UPDATE: "1", HOMEBREW_NO_INSTALL_CLEANUP: "1"}
+        run: |
+          brew install ffmpeg ghostscript >/tmp/brew.log 2>&1 &
+          swiftc -o /tmp/tool shots/tool.swift
+          curl -fsSL -o /tmp/Shrink.zip https://github.com/mattonik/shrink/releases/download/v1.1.1/Shrink.zip
+          ditto -x -k /tmp/Shrink.zip /Applications
+          mkdir -p ~/Movies/Demo /tmp/out
+          curl -fsSL -o ~/Movies/Demo/"Sintel trailer.mp4" https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4
+          cp shots/*.pdf ~/Movies/Demo/
+          wait
+          sw_vers
+      - name: Display
+        run: |
+          clang -fobjc-arc -framework AppKit -o /tmp/vd shots/vd.m
+          nohup /tmp/vd > /tmp/vd.log 2>&1 &
+          sleep 8; cat /tmp/vd.log; system_profiler SPDisplaysDataType
+      - name: Record the screen
+        continue-on-error: true
+        run: |
+          open -a Safari https://icebear.digital/mouselook; sleep 8
+          (for i in $(seq 1 40); do osascript -e 'tell application "System Events" to key code 125' ; sleep 0.4; done) &
+          screencapture -v -V 20 ~/Movies/Demo/"Screen recording.mov" || true
+          wait
+          osascript -e 'quit app "Safari"' || true
+          ls -la ~/Movies/Demo
+      - name: Shoot
+        run: |
+          D=~/Movies/Demo
+          shot() { sleep 1; W=$(/tmp/tool window 2>/tmp/win.txt); screencapture -x -o -l"$W" "/tmp/out/$1.png" || true; screencapture -x "/tmp/out/$1-full.png" || true; }
+          press() { osascript -e 'tell application "Shrink" to activate' -e 'delay 0.5' -e 'tell application "System Events" to key code 36'; }
+          for look in light dark; do
+            [ $look = dark ] && osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
+            rm -f "$D"/*-720p.mp4 "$D"/*-ebook.pdf
+            defaults delete sk.icebear.shrink 2>/dev/null || true
+            defaults write sk.icebear.shrink resolution -string p720
+            open -a /Applications/Shrink.app; sleep 5
+            osascript -e 'tell application "Shrink" to activate' || true
+            osascript -e 'tell application "System Events" to tell process "Shrink"' -e 'set position of window 1 to {300, 120}' -e 'set size of window 1 to {620, 500}' -e 'end tell' || true
+            shot $look-empty
+            cat /tmp/win.txt
+            open -a /Applications/Shrink.app "$D"/Sc*.mov "$D"/Si*.mp4 "$D"/*.pdf; sleep 5
+            shot $look-ready
+            press
+            for i in 1 2 3 4 5 6; do shot $look-run$i; done
+            sleep 40
+            shot $look-done
+            ls -la "$D"
+            osascript -e 'quit app "Shrink"' || pkill Shrink || true
+            sleep 2
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: shots, path: /tmp/out, retention-days: 3}
